@@ -1379,10 +1379,13 @@ class LastWorldUpdate(EmergeLogParser):
             self.parser['group']['failed'] = (f"at {self.parser['count']}/"
                                              f"{self.parser['group']['total']}"
                                              f" ({self.parser['name']})")
-            # TEST add failed count
+            # Packages left: 'count' is the rank of the package being
+            # built when the update stopped (1 at the first package, +1
+            # each time one completes), and that package was not merged.
+            # So what is left runs from 'count' to 'total', both included.
             total = self.parser['group']['total']
             count = self.parser['count']
-            self.parser['group']['nfailed'] = total - count
+            self.parser['group']['nfailed'] = total - count + 1
             logger.debug2("Calling _save_incomplete_fragment('incomplete')")
             self._save_incomplete_fragment('incomplete')
         # Then reset everything
