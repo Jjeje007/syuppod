@@ -109,6 +109,7 @@ class PackagesDurations(EmergeLogParser):
         self.makeconf = makeconf
         self._db = None
         self._config_id = None
+        self._config_values = None
         # Builds seen starting but not yet finished. Keyed on the position in
         # the session plus the package, which is what tells two concurrent
         # emerge sessions apart: parsing runs in file order, so a start pairs
@@ -143,6 +144,11 @@ class PackagesDurations(EmergeLogParser):
         db.execute('PRAGMA journal_mode=WAL')
         db.execute('PRAGMA synchronous=NORMAL')
         db.executescript(SCHEMA)
+        # 'first_seen' used to be written as 0 (1970): give those rows the
+        # start of their oldest measurement. A row without any stays at 0.
+        db.execute('UPDATE config SET first_seen = COALESCE('
+                   '(SELECT MIN(started) FROM duration'
+                   ' WHERE config_id = config.id), 0) WHERE first_seen = 0')
         db.commit()
         self._db = db
         return db
@@ -185,23 +191,43 @@ class PackagesDurations(EmergeLogParser):
             pass
         return 'unknown'
 
-    def config_id(self, timestamp=0):
-        """Row id for the current configuration, creating it if needed."""
-        if self._config_id is not None:
+    def config_id(self, timestamp=None):
+        """
+        Row id for the current configuration, creating it if needed.
+
+        MAKEOPTS and the CPU model are read again on every call (two small
+        files) and the row is looked up again only when one of them changed:
+        the daemon runs for weeks, and a make.conf edited meanwhile must not
+        keep filing new measurements under the old configuration.
+
+        :param timestamp:
+            When this configuration was first seen. Default: now.
+        """
+        logger = logging.getLogger(f'{self.__nlogger}config_id::')
+        values = (self.read_makeopts(), self.read_cpu())
+        if self._config_id is not None and values == self._config_values:
             return self._config_id
         db = self.connect()
-        values = (self.read_makeopts(), self.read_cpu())
         row = db.execute('SELECT id FROM config WHERE makeopts = ? AND cpu = ?',
                          values).fetchone()
         if row is None:
+            if timestamp is None:
+                timestamp = int(time.time())
             cur = db.execute(
                 'INSERT INTO config (makeopts, cpu, first_seen) VALUES (?, ?, ?)',
                 values + (timestamp,))
             db.commit()
-            self._config_id = cur.lastrowid
+            config = cur.lastrowid
+            logger.debug(f'New configuration {config}: makeopts {values[0]!r},'
+                         f' cpu {values[1]!r}.')
         else:
-            self._config_id = row[0]
-        return self._config_id
+            config = row[0]
+            if self._config_id is not None:
+                logger.debug(f'Configuration changed: now {config}, makeopts'
+                             f' {values[0]!r}, cpu {values[1]!r}.')
+        self._config_id = config
+        self._config_values = values
+        return config
 
     # ── Reading the log ─────────────────────────────────────────────────
 
