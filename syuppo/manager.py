@@ -14,6 +14,7 @@ import subprocess
 import io
 import uuid
 import logging
+import email.utils
 
 from collections import Counter
 from threading import Lock
@@ -22,6 +23,7 @@ from portage.versions import pkgsplit
 from portage.versions import vercmp
 from portage.dbapi.porttree import portdbapi
 from portage.dbapi.vartree import vardbapi
+from portage.util import grabfile
 
 from syuppo.utils import FormatTimestamp
 from syuppo.utils import StateInfo
@@ -160,6 +162,9 @@ class SyncHandler:
             #   'failed'    :   list that fail last sync
             #   'success'   :   list that successed last sync
             'repos'         :   self.get_repo_info(),
+            # Where the sync timestamp comes from, see check_sync():
+            # emerge.log | state file | tree | never
+            'source'        :   None,
             # Values: True | False
             'cancel'        :   False,
             # Values: True | False
@@ -265,10 +270,29 @@ class SyncHandler:
         myparser = LastSync()
         sync_timestamp = myparser()
         
+        source = 'emerge.log'
+
         if not sync_timestamp:
-            # Don't need to logging anything it's 
-            # already done in module logparser.
-            return False
+            # No 'Sync completed' line for the main repo in emerge.log: a
+            # tree installed with emerge-webrsync and never synchronized
+            # since, or a log which has been emptied. Returning here, as
+            # this method did, left the daemon stuck for ever: no pretend
+            # on first run (it is forced below) and no sync either, since
+            # the caller only syncs when this method returns True.
+            sync_timestamp, source = self.fallback_sync_timestamp()
+
+        if not source == self.sync['source']:
+            if source == 'state file':
+                logger.warning("No synchronization found in emerge.log,"
+                               " using the last one known by the program.")
+            elif source == 'tree':
+                logger.warning("No synchronization found in emerge.log,"
+                               " using the timestamp of the main"
+                               " repository tree (metadata/timestamp.chk).")
+            elif source == 'never':
+                logger.warning("No synchronization found at all: the main"
+                               " repository will be synchronized now.")
+            self.sync['source'] = source
         
         current_timestamp = time.time()
         tosave = [ ]
@@ -346,6 +370,50 @@ class SyncHandler:
             return True # We can sync :)
         return False
     
+    def fallback_sync_timestamp(self):
+        """
+        Find a sync timestamp when emerge.log holds no synchronization of
+        the main repository.
+        :return:
+            A tuple (timestamp, source). In order:
+            the timestamp already saved in the state file ('state file'),
+            the one of the main repository tree, written by the mirrors in
+            metadata/timestamp.chk ('tree'), else 0 ('never'): a
+            synchronization is due at once.
+        """
+        name = 'fallback_sync_timestamp'
+        logger = logging.getLogger(f'{self.__logger_name}{name}::')
+
+        if self.sync['timestamp']:
+            logger.debug("Using the timestamp from the state file:"
+                         f" {self.sync['timestamp']}")
+            # The timestamp of the tree is saved by check_sync() once it
+            # has been used: keep saying where it comes from.
+            if self.sync['source'] == 'tree':
+                return self.sync['timestamp'], 'tree'
+            return self.sync['timestamp'], 'state file'
+
+        # Never raise from here: this is only a fallback.
+        try:
+            location = portdbapi().settings.repositories.mainRepoLocation()
+            lines = grabfile(os.path.join(location, 'metadata',
+                                          'timestamp.chk'))
+            # RFC 2822 date, parsed whatever the locale is (time.strptime()
+            # with portage.const.TIMESTAMP_FORMAT depends on LC_TIME).
+            timestamp = int(email.utils.parsedate_to_datetime(
+                                                    lines[0]).timestamp())
+        except Exception as error:
+            logger.debug(f"No usable metadata/timestamp.chk: {error!r}")
+            timestamp = 0
+
+        # A date in the future would hold back the synchronization.
+        if 0 < timestamp <= time.time():
+            logger.debug(f"Using the timestamp of the tree: {timestamp}")
+            return timestamp, 'tree'
+
+        logger.debug("Nothing found, never synchronized.")
+        return 0, 'never'
+
     def dosync(self):
         """ 
         Updating repo(s) 
