@@ -253,3 +253,22 @@ msgstr ""
 msgid "now"
 msgstr ""
 
+#: client.py
+msgid "Today"
+msgstr ""
+
+#: client.py
+msgid "Yesterday"
+msgstr ""
+
+#: client.py
+msgid "{0} days ago"
+msgstr ""
+
+#: client.py
+msgid "Last week"
+msgstr ""
+
+#: client.py
+msgid "{0} weeks ago"
+msgstr ""

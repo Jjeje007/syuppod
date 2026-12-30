@@ -65,9 +65,9 @@ class CustomArgsCheck:
     
     def _check_args_portage_timestamp(self, timestamp):
         """Checking portage timestamp argument"""
-        pattern = re.compile(r'^date{0}$|^elapsed$|^unix$'.format(self.shared_date))
+        pattern = re.compile(r'^date{0}$|^elapsed$|^vague$|^unix$'.format(self.shared_date))
         if not pattern.match(timestamp):
-            self.parser.error(f'invalid choice: \'{timestamp}\' (choose from \'date\', \'elapsed\' or \'unix\').')
+            self.parser.error(f'invalid choice: \'{timestamp}\' (choose from \'date\', \'elapsed\', \'vague\' or \'unix\').')
         return timestamp
     
     def _check_args_portage_elapse_remain(self, opt):
@@ -89,10 +89,10 @@ class CustomArgsCheck:
         """Checking portage last argument"""
         pattern = re.compile(r'^state$|^failed$|^total$|'
                              r'^start{0}$|^stop{0}$|'.format(self.shared_date)
-                             + r'^elapsed$|^duration$')
+                             + r'^elapsed$|^vague$|^duration$')
         if not pattern.match(last):
             self.parser.error(f'invalid choice: \'{last}\' (choose from \'state\', \'start\', \'stop\', \'total\' '
-                                                          f'\'failed\', \'elapsed\' or \'duration\').')
+                                                          f'\'failed\', \'elapsed\', \'vague\' or \'duration\').')
         return last
 
     #def _check_args_advanced_debug(self, adv):
@@ -216,6 +216,7 @@ class ClientParserHandler(CustomArgsCheck):
                                               '  syuppoc --last                 when the last world update ended\n'
                                               '  syuppoc --last state           how it ended\n'
                                               '  syuppoc --timestamp date:l     last synchronization, long date\n'
+                                              '  syuppoc --timestamp vague      today, yesterday, 3 days ago...\n'
                                               '  syuppoc -m --remain seconds    a bare number, for scripts and panels')
         ## Global options
         self.parser.add_argument('-v', 
@@ -263,7 +264,8 @@ class ClientParserHandler(CustomArgsCheck):
                                   const = 'date:m',
                                   type = self._check_args_portage_timestamp,
                                   help = "Date of the last synchronization: 'date[:format]' (default), 'elapsed' "
-                                  "or 'unix'. Date formats: s(hort), m(edium, default), l(ong), f(ull).")
+                                  "('9 hours'), 'vague' ('today', 'yesterday', '3 days ago') or 'unix'. "
+                                  "Date formats: s(hort), m(edium, default), l(ong), f(ull).")
         sync_args.add_argument('--interval',
                                   metavar = 'FORMAT',
                                   nargs = '?',
@@ -311,9 +313,9 @@ class ClientParserHandler(CustomArgsCheck):
                                   nargs = '?',
                                   const = 'elapsed',
                                   type = self._check_args_portage_last,
-                                  help = "Last world update: 'elapsed' (default), 'duration', 'start[:format]', "
-                                  "'stop[:format]', 'state', 'total' or 'failed'. Date formats: see "
-                                  "--timestamp. States: 'complete', 'incomplete' (stopped half way), "
+                                  help = "Last world update: 'elapsed' (default), 'vague', 'duration', "
+                                  "'start[:format]', 'stop[:format]', 'state', 'total' or 'failed'. "
+                                  "Formats: see --timestamp. States: 'complete', 'incomplete' (stopped half way), "
                                   "'partial' (went on without the packages that failed).")
         world_args.add_argument('--forced',
                                   action = 'store_true',

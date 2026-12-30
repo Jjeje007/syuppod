@@ -6,6 +6,7 @@
 # Distributed under the terms of the GNU General Public License v3
 
 import time 
+import datetime
 import sys
 import gettext
 import pathlib
@@ -81,6 +82,27 @@ def _ago(seconds):
     return format_duration(max(seconds, 1), units=1, translate=True)
 
 
+def _vague(timestamp):
+    """
+    When it happened, the way one would say it: 'Today', 'Yesterday',
+    '3 days ago', 'Last week', '2 weeks ago'
+
+    Days are those of the calendar: at half past midnight, what was done
+    an hour ago was done yesterday.
+    """
+    days = (datetime.date.today() - datetime.date.fromtimestamp(timestamp)).days
+    # Less than 0: the clock went back
+    if days <= 0:
+        return _('Today')
+    if days == 1:
+        return _('Yesterday')
+    if days < 7:
+        return _('{0} days ago').format(days)
+    if days < 14:
+        return _('Last week')
+    return _('{0} weeks ago').format(days // 7)
+
+
 def state(myobject, opt, machine):
     """Display last tree repositories updater state or status"""
     reply = myobject.call_get_sync_attribute_sync(opt)
@@ -143,7 +165,7 @@ def timestamp(myobject, formatting, machine):
     else:
         # Value is from dbus service (portagemanager and portagedbus)
         reply = int(myobject.call_get_sync_attribute_sync('timestamp'))
-        opt = re.match(r'^(unix|date.*|elapsed.*)$', formatting).group(1)
+        opt = re.match(r'^(unix|date.*|elapsed|vague)$', formatting).group(1)
         
         # unix timestamp, easy man ! :)
         if opt == 'unix':
@@ -154,6 +176,10 @@ def timestamp(myobject, formatting, machine):
             msg = _format_date(reply, opt)
             additionnal_msg.append(_('The '))
             additionnal_msg.append(u"\u200B")    # workaround for gettext ("") is reserved
+        elif opt == 'vague':
+            msg = _vague(reply)
+            additionnal_msg.append(u"\u200B")   # see the note above about ("")
+            additionnal_msg.append(u"\u200B")
         elif 'elapsed' in opt:
             current_timestamp = time.time()
             elapsed = round(current_timestamp - int(reply))
@@ -449,6 +475,9 @@ def last(myobject, last, machine):
         reply = int(myobject.call_get_world_attribute_sync('stop'))
         msg = _('The {0}').format(_format_date(reply, last))
         additionnal_msg = _('Last world update stoped:')
+    elif last == 'vague':
+        msg = _vague(int(myobject.call_get_world_attribute_sync('stop')))
+        additionnal_msg = _('Last world update finished:')
     elif 'elapsed' in last:
         reply = int(myobject.call_get_world_attribute_sync('stop'))
         current_timestamp = time.time()

@@ -332,6 +332,26 @@ msgstr "building"
 msgid "cleaning"
 msgstr "cleaning"
 
+#: client.py
+msgid "Today"
+msgstr "Today"
+
+#: client.py
+msgid "Yesterday"
+msgstr "Yesterday"
+
+#: client.py
+msgid "{0} days ago"
+msgstr "{0} days ago"
+
+#: client.py
+msgid "Last week"
+msgstr "Last week"
+
+#: client.py
+msgid "{0} weeks ago"
+msgstr "{0} weeks ago"
+
 #~ msgid "a bit more than "
 #~ msgstr "a bit more than "
 
