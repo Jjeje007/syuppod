@@ -210,8 +210,13 @@ class ClientParserHandler(CustomArgsCheck):
         super().__init__()
         prog = 'syuppoc'
         self.parser = argparse.ArgumentParser(prog=prog,
-                                              description='Dbus client for syuppod daemon. Control and '
-                                              ' retrieve informations from an already running daemon.')
+                                              formatter_class=argparse.RawDescriptionHelpFormatter,
+                                              description='Ask a running syuppod daemon for informations.',
+                                              epilog='examples:\n'
+                                              '  syuppoc --last                 when the last world update ended\n'
+                                              '  syuppoc --last state           how it ended\n'
+                                              '  syuppoc --timestamp date:l     last synchronization, long date\n'
+                                              '  syuppoc -m --remain seconds    a bare number, for scripts and panels')
         ## Global options
         self.parser.add_argument('-v', 
                                 '--version', 
@@ -222,92 +227,87 @@ class ClientParserHandler(CustomArgsCheck):
         self.parser.add_argument('-m',
                                  '--machine',
                                  action = 'store_true',
-                                 help = 'display output to machine language.')
-        self.parser._optionals.title = '<optional arguments>'
-        portage_args   = self.parser.add_argument_group('<portage options>')
-        portage_args.add_argument('--state',
+                                 help = 'Print the bare value, for scripts and panels.')
+        self.parser._optionals.title = 'general'
+        sync_args = self.parser.add_argument_group('synchronization')
+        world_args = self.parser.add_argument_group('world update')
+        emerge_args = self.parser.add_argument_group('running emerge')
+        portage_args = self.parser.add_argument_group('portage')
+        sync_args.add_argument('--state',
                                   action = 'store_true',
-                                  help = 'Display state of the last update tree.')
-        portage_args.add_argument('--status',
+                                  help = 'State of the last synchronization.')
+        sync_args.add_argument('--status',
                                   action = 'store_true',
                                   help = 'Display current status from the updater tree.')
-        portage_args.add_argument('--error',
+        sync_args.add_argument('--error',
                                   action = 'store_true',
                                   help = 'Display current error count.')
-        portage_args.add_argument('--count',
-                                  metavar = 'cnt',
+        sync_args.add_argument('--count',
+                                  metavar = 'SCOPE',
                                   nargs = '?',
                                   const = 'both',
                                   choices = [ 'session', 'overall', 'both' ],
                                   #type = self._check_args_portage_count,
-                                  help = 'Display successfully update count. Where \'cnt\' should be one of: ' 
-                                  '\'session\', \'overall\' or \'both\'. \'session\' is count from current '
-                                  'session and \'overall\' from the first run ever. Default is \'both\' with in '
-                                  'order: \'overall\', \'session\').')                                  
+                                  help = "Number of successful synchronizations: 'overall', 'session' (since the "
+                                  "daemon started) or 'both' (default).")
         portage_args.add_argument('--available',
-                                  metavar = 'avl',
+                                  metavar = 'DETAIL',
                                   nargs = '?',
                                   const = 'minimal',
                                   type = self._check_args_portage_available,
-                                  help = 'Display available portage\'s package update. Where \'avl\' could be '
-                                  'one of: \'full\', \'version\' or \'minimal\'. \'full\' will display '
-                                  'available or not available follow by installed package version and  ' 
-                                  'available package version (if any). \'version\' will display package '
-                                  'version if available (otherwise: nothing). \'minimal\' will display just'
-                                  ' available or not available.')
-        portage_args.add_argument('--timestamp',
-                                  metavar = 'tsp',
+                                  help = "Whether portage itself can be updated: 'minimal' (default), 'version' "
+                                  "(the available one) or 'full' (installed and available).")
+        sync_args.add_argument('--timestamp',
+                                  metavar = 'FORMAT',
                                   nargs = '?',
                                   const = 'date:m',
                                   type = self._check_args_portage_timestamp,
                                   help = "Date of the last synchronization: 'date[:format]' (default), 'elapsed' "
                                   "or 'unix'. Date formats: s(hort), m(edium, default), l(ong), f(ull).")
-        portage_args.add_argument('--interval',
-                                  metavar = 'int',
+        sync_args.add_argument('--interval',
+                                  metavar = 'FORMAT',
                                   nargs = '?',
                                   const = 'display',
                                   type = self._check_args_interval,
                                   help = "Interval between two synchronizations: 'display' (default) or "
                                   "'display:seconds'.")
-        portage_args.add_argument('--elapsed',
-                                  metavar = 'ela',
+        sync_args.add_argument('--elapsed',
+                                  metavar = 'FORMAT',
                                   nargs = '?',
                                   const = 'human',
                                   type = self._check_args_portage_elapse_remain,
                                   help = "Time since the last synchronization: 'human' (default) or 'seconds'.")
-        portage_args.add_argument('--remain',
-                                  metavar = 'rmn',
+        sync_args.add_argument('--remain',
+                                  metavar = 'FORMAT',
                                   nargs = '?',
                                   const = 'human',
                                   type = self._check_args_portage_elapse_remain,
                                   help = "Time left before the next synchronization: 'human' (default) or "
                                   "'seconds'.")
-        portage_args.add_argument('--packages',
+        world_args.add_argument('--packages',
                                   action = 'store_true',
-                                  help = 'Display packages\'s update related informations from `emerge --pretend`.'
-                                  ' This will NOT run an `emerge --pretend` in a background.')
-        portage_args.add_argument('--estimate',
-                                  metavar = 'est',
+                                  help = 'Number of packages to update.')
+        world_args.add_argument('--estimate',
+                                  metavar = 'FORMAT',
                                   nargs = '?',
                                   const = 'human',
                                   type = self._check_args_portage_elapse_remain,
                                   help = 'Estimated build time of the available updates, from the past builds '
                                   "of each package: 'human' (default) or 'seconds'. Packages never built "
                                   'before are counted apart.')
-        portage_args.add_argument('--current',
+        emerge_args.add_argument('--current',
                                   action = 'store_true',
-                                  help = 'Display the package being built by the emerge running right now, and'
-                                  ' its phase. Any emerge is followed, not only a world update. When several'
-                                  ' emerge run at once, only their number is displayed.')
-        portage_args.add_argument('--progress',
-                                  metavar = 'prg',
+                                  help = 'Package being built and its phase. When several emerge run at once, '
+                                  'only their number is displayed.')
+        emerge_args.add_argument('--progress',
+                                  metavar = 'FORMAT',
                                   nargs = '?',
                                   const = 'human',
                                   type = self._check_args_portage_elapse_remain,
                                   help = 'Progress of the running emerge: packages done, total and time left, '
                                   "the latter as 'human' (default) or 'seconds'.")
-        portage_args.add_argument('--last',
-                                  metavar = 'lst',
+        world_args.add_argument('--last',
+                                  metavar = 'INFO',
                                   nargs = '?',
                                   const = 'elapsed',
                                   type = self._check_args_portage_last,
@@ -315,14 +315,13 @@ class ClientParserHandler(CustomArgsCheck):
                                   "'stop[:format]', 'state', 'total' or 'failed'. Date formats: see "
                                   "--timestamp. States: 'complete', 'incomplete' (stopped half way), "
                                   "'partial' (went on without the packages that failed).")
-        portage_args.add_argument('--forced',
+        world_args.add_argument('--forced',
                                   action = 'store_true',
-                                  help = 'Force recalculation of the packages informations. This will send forced command' 
-                                  ' to daemon. Normally, this is done automatically when syuppod sync or when world update' 
-                                  ' have been run.')
-        portage_args.add_argument('--all',
+                                  help = 'Ask the daemon to look for available updates again. It already does so '
+                                  'after a synchronization or a world update.')
+        self.parser.add_argument('--all',
                                   action = 'store_true',
-                                  help='Display all the informations in one time with defaults options.')
+                                  help = 'Display everything, with default options.')
         
     def parsing(self):
         args = self.parser.parse_args()
