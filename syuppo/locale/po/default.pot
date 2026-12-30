@@ -237,16 +237,8 @@ msgstr ""
 msgid "minute"
 msgstr ""
 
-#: utils.py:591
-msgid "second"
-msgstr ""
-
 #: utils.py:592
 msgid " and"
-msgstr ""
-
-#: utils.py:594
-msgid ","
 msgstr ""
 
 #: utils.py:698
@@ -261,14 +253,3 @@ msgstr ""
 msgid "now"
 msgstr ""
 
-#: utils.py:902
-msgid "more than "
-msgstr ""
-
-#: utils.py:904 utils.py:911
-msgid "approximately "
-msgstr ""
-
-#: utils.py:909
-msgid "less than "
-msgstr ""

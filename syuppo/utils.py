@@ -532,394 +532,52 @@ class StateInfo:
 
 
 
-class FormatTimestamp:
+# Durations: size in seconds, singular, plural
+_UNITS = (
+    (604800, 'week', 'weeks'),
+    (86400, 'day', 'days'),
+    (3600, 'hour', 'hours'),
+    (60, 'minute', 'minutes'),
+    )
+# Rounding step, and the duration from which the next step takes over
+_STEPS = {
+    # One unit. Weeks only from two on: '10 days' says more than '1 week'.
+    1   :   ((60, 3600), (3600, 86400), (86400, 14 * 86400), (604800, None)),
+    # Two units: the step is the smaller one
+    2   :   ((60, 86400), (3600, 604800), (86400, None)),
+    }
+
+
+def format_duration(seconds, units=2, translate=False):
     """
-    Convert seconds to time, optional rounded and nuanced, depending of granularity's degrees.
-    inspired by https://stackoverflow.com/a/24542445/11869956
+    Convert seconds to a readable duration, without seconds, rounded once
+
+    units=2 for how long something takes or is left: '5 days and 10 hours'.
+    units=1 for how long ago something happened, where a rough idea is
+    enough: '5 days'.
     """
-    # WARNING Be carefull because this should NOT be call a lot 
-    # (mean every 0.1s for ex) only IF rounded=True
-    
-    
-    def __init__(self, advanced_debug=False):
-        
-        if not hasattr(logging, 'DEBUG2'):
-            raise AttributeError("logging.DEBUG2 NOT setup.")
-        
-        self.advanced_debug = advanced_debug
-        self.logger_name = f'::{__name__}::FormatTimestamp::'
-        #logger = logging.getLogger(f'{self.logger_name}init::')  
-        # Dict ordered only with python >= 3.7
-        if sys.version_info[:2] < (3, 7):
-            from collections import OrderedDict 
-            self.intervals = OrderedDict(
-                ('weeks',  604800),     # 60 * 60 * 24 * 7
-                ('days',  86400),      # 60 * 60 * 24
-                ('hours',  3600),       # 60 * 60
-                ('minutes', 60),
-                ('seconds', 1)
-                )
-        else:
-            self.intervals = {
-                # Stop to week, month is too ambiguous to calculate 
-                # Try plenty of website almost no one give same value ...
-                'weeks'     :   604800,     # 60 * 60 * 24 * 7
-                'days'      :   86400,      # 60 * 60 * 24
-                'hours'     :   3600,       # 60 * 60
-                'minutes'   :   60,
-                'seconds'   :   1
-                }
-        # Get next key using current key 
-        self.nextkey = {
-            'seconds'   :   'minutes',
-            'minutes'   :   'hours',
-            'hours'     :   'days',
-            'days'      :   'weeks',
-            'weeks'     :   'weeks',
-            }
-        # For translation
-        self.translate = {
-            'weeks'     :   _('weeks'),
-            'days'      :   _('days'),
-            'hours'     :   _('hours'),
-            'minutes'   :   _('minutes'),
-            'seconds'   :   _('seconds'),
-            ## Single
-            'week'      :   _('week'),
-            'day'       :   _('day'),
-            'hour'      :   _('hour'),
-            'minute'    :   _('minute'),
-            'second'    :   _('second'),
-            ' and'      :   _(' and'),
-            # This is for compatibility
-            ','         :   _(','),
-            # same here BUT we CANNOT pass EMPTY string to gettext
-            # or we get : warning: Empty msgid.  
-            # It is reserved by GNU gettext:
-            # gettext("") returns the header entry with
-            # meta information, not the empty string.
-            # Thx to --> https://stackoverflow.com/a/30852705/11869956 
-            # saved my day ;)
-            # WARNING: using '\0' will behave strangely depending on
-            # the program reading the ouput. For exemple:
-            # 'tail' will stop its output (and skip a LOT after)
-            # 'conky' also WARNING
-            # TEST: 'Unicode Character 'ZERO WIDTH SPACE' (U+200B)'
-            ''          :   u"\u200B"
-            }
-        # Access 'intervals':
-        # by names 
-        self.byname = {
-            'weeks'     :   4,     
-            'days'      :   3,    
-            'hours'     :   2,
-            'minutes'   :   1,
-            'seconds'   :   0
-            }
-        # By id
-        self.byid =  {
-            4   :   'weeks',     
-            3   :   'days',    
-            2   :   'hours',
-            1   :   'minutes',
-            0   :   'seconds' 
-            }
-                
-    def __call__(self, seconds, granularity=2, rounded=True, 
-                 translate=False, nuanced=False):
-        """
-        Proceed the conversion
-        """
-        logger = logging.getLogger(f'{self.logger_name}__call__::')
-        
-        if self.advanced_debug:
-            logger.setLevel(logging.DEBUG2)
-        
-        def __format(result):
-            """
-            Return the formatted result
-            """
-            start = 1 
-            length = len(result)
-            next_item = False
-            for item in reversed(result[:]):
-                # if we have more than one item
-                if length > 1:
-                    # This is the first item 
-                    if start == 1:
-                        item['punctuation'] = ''
-                        next_item = True
-                    elif next_item:
-                        # This is the second item
-                        # Happend 'and' to key punctuation
-                        item['punctuation'] = ' and'
-                        next_item = False
-                    # If there is more than two item
-                    # than happend ','
-                    elif 2 < start:
-                        item['punctuation'] = ','
-                    else:
-                        item['punctuation'] = ''
-                else:
-                    item['punctuation'] = ''
-                start += 1
-            return [ { 'value'        :   mydict['value'], 
-                       'name'         :   mydict['name_rstrip'],
-                       'punctuation'  :   mydict['punctuation'] } for mydict in result ]
-                      
-        def __rstrip(value, name):
-            """
-            Rstrip 's' name depending of value
-            """
-            if value == 1:
-                name = name.rstrip('s')
-            return name
-            
-            
-        # Make sure granularity is an integer
-        if not isinstance(granularity, int):
-            logger.error(f"Granularity should be an integer: '{granularity}' (falling back to default: 2).")
-            granularity = 2
-        # and it between 1-5
-        elif not 0 < granularity < 6:
-            logger.error(f"Granularity argument out of range [1-5]: '{granularity}' (falling back to default: 2).")
-            granularity = 2
-        
-        logger.debug(f"Running with: seconds: {seconds}, granularity="
-                     + f"{granularity}, rounded={rounded}, translate="
-                     + f"{translate}, nuanced={nuanced},"
-                     + f" advanced_debug={self.advanced_debug}.")
-        
-        # For seconds only don't need to compute
-        if seconds < 60:
-            logger.debug("No need to compute: seconds < 60.")
-            if seconds < 0:
-                if translate:
-                    return _('any time now')
-                return 'any time now'
-            elif 0 < seconds < 60:
-                if translate:
-                    return _('less than a minute')
-                return 'less than a minute'
-            elif seconds == 0:
-                if translate:
-                    return _('now')
-                return 'now'
-         
-        # TEST save seconds for latter 
-        seconds_arg = seconds 
-        
-        result = []
-        # Get the length of the list
-        length = 0
-        for name, count in self.intervals.items():
-            value = seconds // count
-            if value:
-                seconds -= value * count
-                name_rstrip = __rstrip(value, name)
-                # save as dict: value, name_rstrip (eventually strip), name (for reference), value in seconds
-                # and count (for reference)
-                result.append({ 
-                        'value'        :   value,
-                        'name_rstrip'  :   name_rstrip,
-                        'name'         :   name, 
-                        'seconds'      :   value * count,
-                        'count'        :   count
-                                 })
-                logger.debug(f"Adding at index {length}: {result[length]}.")
-                length += 1
-                
-        # Don't need to compute everything / everytime
-        # added result[:granularity] for rounded
-        # Ok so length = granularity and if rounded 
-        # then it could be rounded as well
-        if length < granularity or not rounded:
-            logger.debug(f"Not rounded: list length: {length}, granularity:"
-                         + f" {granularity}, rounded: {rounded}.")
-            # Translation 
-            if translate:
-                return ' '.join('{0} {1}{2}'.format(item['value'], _(self.translate[item['name']]), 
-                                                _(self.translate[item['punctuation']])) \
-                                                for item in __format(result[:granularity]))
-            else:
-                return ' '.join('{0} {1}{2}'.format(item['value'], item['name'], item['punctuation']) \
-                                                for item in __format(result[:granularity]))
-        # Ok so now let's recompute
-        logger.debug(f"Could be rounded: list length: {length}, granularity:"
-                    + f" {granularity}.")
-        
-        start = length
-        
-        # FIRST PASS - rounded part 
-        # Reverse list so the firsts elements 
-        # could be not selected depending on granularity.
-        # And we can delete item after we possibly rounded
-        # the next item depending of the selected item's seconds
-        logger.debug('Analizing reversed list.')
-        for item in reversed(result[:]):
-            logger.debug2(f"Granularity: {granularity}, start: {start}"
-                         + f", length: {length}.")
-            logger.debug2(f"Inspecting item: {item}.")
-            if granularity < start:
-                logger.debug2("Granularity < start.")
-                # Get the next item 
-                nextkey_name = self.nextkey[item['name']]
-                logger.debug2(f"Next key name from intervals: {nextkey_name}.")
-                current_index = result.index(item)
-                next_index = current_index - 1
-                # if the seconds of current item is superior
-                # to the half seconds of the next key from self.intervals
-                # then we 'could' round
-                if item['seconds'] > self.intervals[nextkey_name] // 2:
-                    rounded_applied = True
-                    logger.debug2("Current item removed and will be rounded.")
-                    del result[current_index]
-                    # So now, check if next item from result list exits
-                    if result[next_index]['name'] == nextkey_name:
-                        logger.debug2("Next item exists: current seconds:"
-                                    + f" {result[next_index]['seconds']}.")
-                        # ok it exits then
-                        # +1 to the next item (in seconds: depending on item count)
-                        result[next_index]['seconds'] += result[next_index]['count']
-                        logger.debug2("Adding +1" 
-                                    + f" ({result[next_index]['count']})"
-                                    + " to next item: recalcul:"
-                                    + f" {result[next_index]['seconds']}.")
-                    # We don't care about creating here
-                    # because in any way the created item couldn't be rounded
-                    # AND it will NOT be selected in this for loop (so it 
-                    # won't be deleted)
-                    else:
-                        logger.debug2("Skip rounding: next item missing.")
-                # Also, don't care about adding seconds to next item
-                # Because, it will not change the final result AND nuanced 
-                # won't work ...
-                else:
-                    logger.debug2("Current item removed and will NOT be"
-                                + " rounded.")
-                    del result[current_index]
-                # Then reduce length
-                length -= 1
-            else:
-                logger.debug2("Granularity >= start, keeping current item.")
-            start -= 1
-        
-        logger.debug2("Current state of the list after first pass:")
-        if self.advanced_debug:
-            for item in result:
-                logger.debug2(f"Item: {item}")
-        
-        logger.debug("Recalculate reversed list.")
-        # SECOND PASS
-        # Ok now recalcul every thing
-        # Reverse as well
-        for item in reversed(result[:]):
-            logger.debug2(f"Inspecting item: {item}.")
-            # Check if seconds is superior or equal to the next item 
-            # but not from 'result' list but from 'self.intervals' dict
-            nextkey_name = self.nextkey[item['name']]
-            logger.debug2(f"Next key name from intervals: {nextkey_name}.")
-            current_index = result.index(item)
-            next_index = current_index - 1
-            # Stop to weeks
-            if item['seconds'] >= self.intervals[nextkey_name] and not \
-                item['name'] == 'weeks':
-                # Remove current item
-                logger.debug2("Current item removed and its values should"
-                            + " be added to the next item.")
-                del result[result.index(item)]
-                # First make sure we have the 'next item'
-                # IF current_index == 0 then it's first/last/only item left
-                if not current_index == 0 and \
-                    result[next_index]['name'] == nextkey_name:
-                    logger.debug2("Next item in result list exists:"
-                                + " current values:"
-                                + f" {result[next_index]}.")
-                    # Append to
-                    result[next_index]['seconds'] += item['seconds']
-                    # recalcul value
-                    result[next_index]['value'] = result[next_index]['seconds'] // \
-                                                    result[next_index]['count']
-                    # strip or not
-                    result[next_index]['name_rstrip'] = __rstrip(result[next_index]['value'],
-                                                                result[next_index]['name'])
-                    logger.debug2("Recalculate next item values:"
-                                 + f" {result[next_index]}.")
-                else:
-                    # Creating 
-                    # get count
-                    next_item_count = self.intervals[nextkey_name]
-                    # convert seconds
-                    next_item_value = item['seconds'] // next_item_count
-                    # strip 's' or not
-                    next_item_name_strip = __rstrip(next_item_value, nextkey_name)
-                    # added to dict
-                    next_item = {
-                                'value'      :   next_item_value,
-                                'name_rstrip' :   next_item_name_strip,
-                                'name'       :   nextkey_name,
-                                'seconds'    :   item['seconds'],
-                                'count'      :   next_item_count
-                                }
-                    # insert to the list
-                    result.append(next_item)
-                    logger.debug2("Next item created and appended:"
-                                 + f" {next_item}.")
-                
-            else:
-                # for current item recalculate
-                # keys 'value' and 'name_rstrip'
-                item['value'] = item['seconds'] // item['count']
-                item['name_rstrip'] = __rstrip(item['value'], item['name'])
-                logger.debug2("Keeping current item, recalculate values:"
-                             + f" {item}.")
-                    
-        logger.debug("Final state of the list after second pass:")
-        for item in result:
-            logger.debug(f"Item: {item}.") 
-            
-        # TEST try to nuance rounded result
-        # Same here cannot pass empty string to gettext...
-        nuanced_msg = u"\u200B"
-        if nuanced:
-            logger.debug2("Nuanced is enabled.")
-            # from (-)1s left to (-)59s: "a little bit less/more"
-            # from (-)60s (1min) to (-)3599s (59min/59s): "a bit less/more"
-            # from (-)3600s (1hour): "less/more"
-            # get the total seconds taken
-            seconds_sum = 0
-            for item in result:
-                if not item['value'] == None:
-                    seconds_sum += item['seconds']
-            # And calculate if seconds left
-            seconds_left = seconds_arg - seconds_sum
-            logger.debug2(f"Seconds stats: Arg: {seconds_arg} Sum:" 
-                         f" {seconds_sum}, Left: {seconds_left}.")
-            # For positive value
-            if seconds_left > 0:
-                logger.debug2("Nuanced applied: in more.")
-                if seconds_left > 3600:
-                    nuanced_msg = _('more than ')
-                else:
-                    nuanced_msg = _('approximately ')
-            # For negative value
-            elif seconds_left < 0:
-                logger.debug2("Nuanced applied: in less.")
-                if seconds_left < -3600:
-                    nuanced_msg = _('less than ')
-                else:
-                    nuanced_msg = _('approximately ')
-                
-        # Return rounded result using translation or not 
-        if translate:
-            return f'{_(nuanced_msg)}' + ' '.join('{0} {1}{2}'.format(item['value'], 
-                                                                      _(self.translate[item['name']]), 
-                                                                      _(self.translate[item['punctuation']])) \
-                                                                      for item in __format(result))
-        else:
-            return f'{_(nuanced_msg)}' + ' '.join('{0} {1}{2}'.format(item['value'], item['name'], 
-                                                                      item['punctuation']) \
-                                                                      for item in __format(result))
+    tr = _ if translate else str
+    seconds = int(seconds)
+    if seconds < 0:
+        return tr('any time now')
+    if seconds == 0:
+        return tr('now')
+    if seconds < 60:
+        return tr('less than a minute')
+
+    for step, limit in _STEPS[units]:
+        rounded = (seconds + step // 2) // step * step
+        if limit is None or rounded < limit:
+            break
+
+    parts = []
+    for size, one, many in _UNITS:
+        if units == 1 and size != step:
+            continue
+        value, rounded = divmod(rounded, size)
+        if value:
+            parts.append('{0} {1}'.format(value, tr(one if value == 1 else many)))
+    return (tr(' and') + ' ').join(parts)
 
 
 
@@ -1159,30 +817,6 @@ def on_parent_exit(signame='SIGTERM'):
             print(f'Error: prctl failed with error code: \'{result}\'.', file=sys.stderr)
             raise #PrCtlError('prctl failed with error code %s' % result)
     return set_parent_exit_signal
-
-
-def _format_timestamp(seconds, opt):
-    """
-    Client helper for formatting timestamp depending on opts
-    """
-    # Default values
-    rounded = True
-    granularity = 2
-    nuanced = True
-    
-    pattern = re.compile(r'^\w+(\:r|\:u)?(\:\d)?$')
-    for match in pattern.finditer(opt):
-        if match.group(1) == ':u':
-            rounded = False
-        if match.group(2):
-            granularity = match.group(2)
-            # remove ':'
-            granularity = int(granularity[1:])
-    myformatter = FormatTimestamp()
-    # Translate is True for syuppoc part 
-    msg = myformatter(seconds, granularity=granularity, rounded=rounded, 
-                              translate=True, nuanced=nuanced)
-    return msg 
 
 
 def _format_date(timestamp, opt):

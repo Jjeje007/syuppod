@@ -21,7 +21,6 @@ class CustomArgsCheck:
     """
     def __init__(self):
         # this is shared across method
-        self.shared_timestamp = r'(?:\:r|\:u)?(?:\:[1-5])?'
         self.shared_date = r'(?:\:s|\:m|\:l|\:f)?'
     
     def _check_args_interval(self, interval):
@@ -31,7 +30,7 @@ class CustomArgsCheck:
         
         # By pass to implant ClientParserHandler args parse 
         if 'display' in interval:
-            pattern = re.compile(r'^display(?:\:r|\:u|\:seconds)?(?:\:[1-5])?$')
+            pattern = re.compile(r'^display(?:\:seconds)?$')
             if not pattern.match(interval):
                 self.parser.error(f'\'{interval}\' is not an valid interval !')
             return interval
@@ -66,14 +65,14 @@ class CustomArgsCheck:
     
     def _check_args_portage_timestamp(self, timestamp):
         """Checking portage timestamp argument"""
-        pattern = re.compile(r'^date{0}$|^elapsed{1}$|^unix$'.format(self.shared_date, self.shared_timestamp))
+        pattern = re.compile(r'^date{0}$|^elapsed$|^unix$'.format(self.shared_date))
         if not pattern.match(timestamp):
             self.parser.error(f'invalid choice: \'{timestamp}\' (choose from \'date\', \'elapsed\' or \'unix\').')
         return timestamp
     
     def _check_args_portage_elapse_remain(self, opt):
         """Checking portage elapsed or remain argument"""
-        pattern = re.compile(r'^seconds$|^human{0}$'.format(self.shared_timestamp))
+        pattern = re.compile(r'^seconds$|^human$')
         if not pattern.match(opt):
             self.parser.error(f'invalid choice: \'{opt}\' (choose from \'seconds\' or \'human\').')
         return opt
@@ -90,7 +89,7 @@ class CustomArgsCheck:
         """Checking portage last argument"""
         pattern = re.compile(r'^state$|^failed$|^total$|'
                              r'^start{0}$|^stop{0}$|'.format(self.shared_date)
-                             + r'^elapsed{0}$|^duration{0}$'.format(self.shared_timestamp))
+                             + r'^elapsed$|^duration$')
         if not pattern.match(last):
             self.parser.error(f'invalid choice: \'{last}\' (choose from \'state\', \'start\', \'stop\', \'total\' '
                                                           f'\'failed\', \'elapsed\' or \'duration\').')
@@ -100,11 +99,9 @@ class CustomArgsCheck:
         #"""Checking advanced debug arguments"""
         #if 'logparser' in adv:
             #return { 'logparser' : True }
-        #elif 'formattimestamp' in adv:
-            #return { 'formattimestamp' : True }
         #else:
             #self.parser.error(f"invalid choice: '{adv}' (valid choices:"
-                              #+ " 'logparser', 'formattimestamp').")
+                              #+ " 'logparser').")
                               
 class DictAction(argparse.Action):
     """Advanced Action which add each choices value to dictionnary
@@ -187,8 +184,7 @@ class DaemonParserHandler(CustomArgsCheck):
         advanced_debug.add_argument('--vdebug',
                                     help = """Enable advanced debug for [m]odules:
                                             logparser, logparserlines (logparser plus every
-                                            emerge.log line it reads), formattimestamp,
-                                            durations (every
+                                            emerge.log line it reads), durations (every
                                             build recorded in the durations database),
                                             procrunning (every process looked at when
                                             searching for a world, system, sync or
@@ -199,7 +195,7 @@ class DaemonParserHandler(CustomArgsCheck):
                                     action = DictAction,
                                     nargs = '+',
                                     choices = [ 'logparser', 'logparserlines',
-                                                'formattimestamp', 'durations',
+                                                'durations',
                                                 'procrunning' ])
     def parsing(self):
         self.args = self.parser.parse_args()
@@ -264,47 +260,28 @@ class ClientParserHandler(CustomArgsCheck):
                                   nargs = '?',
                                   const = 'date:m',
                                   type = self._check_args_portage_timestamp,
-                                  help = 'Display last update timestamp. Where \'tsp\' should be one of: '
-                                  '\'date[:date_format]\', \'elapsed[:elapsed_format]\' or \'unix\'. '
-                                  '\'date\' output an formatted localized date, optionnal tweak using '
-                                  '\'[:date_format]\': [:s]hort, [:m]edium, [:l]ong or [:f]ull (default: [:l]'
-                                  'ong). \'elapsed\' an localized elapsed time, optional rounded and tweak using '
-                                  '\'[:elapsed_format]\' (with: [:r]ounded, [:u]nrounded and [:1]-5 to choose '
-                                  'granularity level - this can be collapse, ex: [:r:5]). \'unix\' an unix '
-                                  'timestamp. Default: \'date\' with date_format = medium. ')
+                                  help = "Date of the last synchronization: 'date[:format]' (default), 'elapsed' "
+                                  "or 'unix'. Date formats: s(hort), m(edium, default), l(ong), f(ull).")
         portage_args.add_argument('--interval',
                                   metavar = 'int',
                                   nargs = '?',
                                   const = 'display',
                                   type = self._check_args_interval,
-                                  help = 'Display or modify current tree\'s updater interval. Where \'int\' '
-                                  'should be this form: 1w = 1 week, 1d = 1 day and 1h = 1 hour. Can be add ' 
-                                  'together, for exemple: 1d12h, 1w12h, 1w2d1h... Minimum is 1d (1 day). If '
-                                  '\'int\' is missing than display current interval. Optionnal seconds or ' 
-                                  'rounded and tweak can be execute using \'display[:format]\' argument with:'
-                                  ' [:seconds], [:r]ounded, [:u]nrounded and [:1]-5 to choose granularity level'
-                                  ' - this can be collapse, ex: [:r:5]). Default is [:r]ounded and granularity '
-                                  'is [:2]. ' 'Exemple: \'display:u:3\'.' )
+                                  help = "Interval between two synchronizations: 'display' (default) or "
+                                  "'display:seconds'.")
         portage_args.add_argument('--elapsed',
                                   metavar = 'ela',
                                   nargs = '?',
-                                  const = 'human:3',
+                                  const = 'human',
                                   type = self._check_args_portage_elapse_remain,
-                                  help = 'Display elapsed time since last update tree. Where \'ela\' should '
-                                  'be one of: \'human\' or \'seconds\'. \'human\' output an formatted elapsed '
-                                  'rounded time. Optionnal unrounded or tweak can be execute using: [:r]ounded'
-                                  ', [:u]nrounded and [:1]-5 to choose granularity level - this can be collapse,'
-                                  ' ex: [:r:5]. Default is human, [:r]ounded and granularity is [:3].')
+                                  help = "Time since the last synchronization: 'human' (default) or 'seconds'.")
         portage_args.add_argument('--remain',
                                   metavar = 'rmn',
                                   nargs = '?',
-                                  const = 'human:3',
+                                  const = 'human',
                                   type = self._check_args_portage_elapse_remain,
-                                  help = 'Display remain time since last update tree. Where \'ela\' should '
-                                  'be one of: \'human\' or \'seconds\'. \'human\' output an formatted rounded '
-                                  ' remain time. Optionnal unrounded or tweak can be execute using: [:r]ounded'
-                                  ', [:u]nrounded and [:1]-5 to choose granularity level - this can be collapse,'
-                                  ' ex: [:r:5]. Default is human, [:r]ounded and granularity is [:3].')
+                                  help = "Time left before the next synchronization: 'human' (default) or "
+                                  "'seconds'.")
         portage_args.add_argument('--packages',
                                   action = 'store_true',
                                   help = 'Display packages\'s update related informations from `emerge --pretend`.'
@@ -312,15 +289,11 @@ class ClientParserHandler(CustomArgsCheck):
         portage_args.add_argument('--estimate',
                                   metavar = 'est',
                                   nargs = '?',
-                                  const = 'human:2',
+                                  const = 'human',
                                   type = self._check_args_portage_elapse_remain,
-                                  help = 'Display the estimated build time of the available updates, from'
-                                  ' the past build durations of each package (median of the last five).'
-                                  ' Where \'est\' should be one of: \'human\' or \'seconds\'. \'human\''
-                                  ' output a formatted rounded time, tweak using: [:r]ounded, [:u]nrounded'
-                                  ' and [:1]-5 to choose granularity level - this can be collapse, ex:'
-                                  ' [:r:3]. Packages never built before are counted apart. Default is'
-                                  ' human, [:r]ounded and granularity is [:2].')
+                                  help = 'Estimated build time of the available updates, from the past builds '
+                                  "of each package: 'human' (default) or 'seconds'. Packages never built "
+                                  'before are counted apart.')
         portage_args.add_argument('--current',
                                   action = 'store_true',
                                   help = 'Display the package being built by the emerge running right now, and'
@@ -329,30 +302,19 @@ class ClientParserHandler(CustomArgsCheck):
         portage_args.add_argument('--progress',
                                   metavar = 'prg',
                                   nargs = '?',
-                                  const = 'human:2',
+                                  const = 'human',
                                   type = self._check_args_portage_elapse_remain,
-                                  help = 'Display how far the emerge running right now has got: packages done,'
-                                  ' total and time left, from the past build durations. Where \'prg\' should'
-                                  ' be one of: \'human\' or \'seconds\', for the time left. \'human\' output'
-                                  ' a formatted rounded time, tweak using: [:r]ounded, [:u]nrounded and [:1]-5'
-                                  ' to choose granularity level - this can be collapse, ex: [:r:3]. Default is'
-                                  ' human, [:r]ounded and granularity is [:2].')
+                                  help = 'Progress of the running emerge: packages done, total and time left, '
+                                  "the latter as 'human' (default) or 'seconds'.")
         portage_args.add_argument('--last',
                                   metavar = 'lst',
                                   nargs = '?',
-                                  const = 'elapsed:r:2',
+                                  const = 'elapsed',
                                   type = self._check_args_portage_last,
-                                  help = 'Display last world update informations. Where \'lst\' could be: '
-                                  '\'state\', \'start[:date]\', \'stop[:date]\', \'total\', \'failed\', '
-                                  '\'elapsed[:format]\' and \'duration[:format]\'. \'state\' could be in complete if'
-                                  ' last world update didn\'t failed, incomplete '
-                                  'if it failed and partial if it failed but the switch --keep-going was enable (so it'
-                                  ' restart). \'total\' is the total package which was update. \'failed\' is  count ('
-                                  'name of the package(s) which failed). '
-                                  '\'[:date_format]\': [:s]hort, [:m]edium, [:l]ong or [:f]ull (default: [:l]ong). '
-                                  '\'[format]\' could be: [:r]ounded, [:u]nrounded and '
-                                  '[:1]-5 to choose granularity level - this can be collapse, ex: [:u:3]. Default: '
-                                  '\'elapsed:r:2\'')
+                                  help = "Last world update: 'elapsed' (default), 'duration', 'start[:format]', "
+                                  "'stop[:format]', 'state', 'total' or 'failed'. Date formats: see "
+                                  "--timestamp. States: 'complete', 'incomplete' (stopped half way), "
+                                  "'partial' (went on without the packages that failed).")
         portage_args.add_argument('--forced',
                                   action = 'store_true',
                                   help = 'Force recalculation of the packages informations. This will send forced command' 

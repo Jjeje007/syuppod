@@ -25,7 +25,7 @@ from portage.dbapi.porttree import portdbapi
 from portage.dbapi.vartree import vardbapi
 from portage.util import grabfile
 
-from syuppo.utils import FormatTimestamp
+from syuppo.utils import format_duration
 from syuppo.utils import StateInfo
 from syuppo.utils import on_parent_exit
 from syuppo.logger import ProcessLoggingHandler
@@ -186,7 +186,7 @@ class SyncHandler:
         if self.sync['interval'] > 2592000:
             interval = self.sync['interval']
             logger.warning("The selected synchronization interval is large: "
-                          f"{self.format_timestamp(interval, granularity=5)}.")
+                          f"{format_duration(interval)}.")
     
     
     def stateopts(self):
@@ -350,18 +350,14 @@ class SyncHandler:
         for key in 'interval', 'elapsed', 'remain':
             # For logging in: INFO
             if init:
-                # TEST keep default granularity for info
-                timestamp = self.format_timestamp(self.sync[key])
                 logger.info(f"{msg_repo.capitalize()} sync {key}"
-                            f" time: {timestamp}")
+                            f" time: {format_duration(self.sync[key])}")
             # For logging in: DEBUG
             if recompute and key in ('elapsed', 'remain'):
                 continue
-            # For debug, full ouput (granularity=5)
-            timestamp = self.format_timestamp(self.sync[key],
-                                                      granularity=5)
+            # For debug, to the second
             logger.debug(f"{msg_repo.capitalize()} sync {key}"
-                         f" time: {timestamp}")
+                         f" time: {self.sync[key]} seconds")
     
         if tosave:
             self.stateinfo.save(*tosave)
@@ -606,7 +602,7 @@ class SyncHandler:
         elif retry > 1:
             msg_on_retry = f" ({retry} times already)"
                 
-        delay =  self.format_timestamp(remain, granularity=5)
+        delay = format_duration(remain)
         logger.error(f"Synchronization of {msg_count} failed due to "
                      f"{msg_error} {error} error: {repos}, will "
                      f"retry in {delay}{msg_on_retry}.")
@@ -655,7 +651,7 @@ class SyncHandler:
                 
         logger.debug(f"Resetting remain interval to {self.sync['interval']}")
         
-        delay = self.format_timestamp(self.sync['interval'], granularity=5)
+        delay = format_duration(self.sync['interval'])
         logger.info(f"Next synchronization in {delay}.")
         
         # At the end of successfully sync, run pretend_world()
@@ -1455,9 +1451,6 @@ class BaseHandler(PortageHandler, WorldHandler, PretendHandler,
         self.pathdir = kwargs['pathdir']
         self.dryrun = kwargs['dryrun']
         self.vdebug = kwargs['vdebug']
-        
-        # Init timestamp converter/formatter 
-        self.format_timestamp = FormatTimestamp(advanced_debug=self.vdebug['formattimestamp'])
         
         # Init logger
         self.__logger_name = f'::{__name__}::BaseHandler::'

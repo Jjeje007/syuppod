@@ -236,17 +236,9 @@ msgstr "hour"
 msgid "minute"
 msgstr "minute"
 
-#: utils.py:591
-msgid "second"
-msgstr "second"
-
 #: utils.py:592
 msgid " and"
 msgstr " and"
-
-#: utils.py:594
-msgid ","
-msgstr ","
 
 #: utils.py:698
 msgid "any time now"
@@ -259,18 +251,6 @@ msgstr "less than a minute"
 #: utils.py:706
 msgid "now"
 msgstr "now"
-
-#: utils.py:902
-msgid "more than "
-msgstr "more than "
-
-#: utils.py:904 utils.py:911
-msgid "approximately "
-msgstr "approximately "
-
-#: utils.py:909
-msgid "less than "
-msgstr "less than "
 
 #: client.py
 msgid "Estimated build time of available updates:"

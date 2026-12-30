@@ -10,14 +10,11 @@ import sys
 import gettext
 import pathlib
 import re
-import logging
 
 
 from syuppo.argsparser import ClientParserHandler
-from syuppo.logger import addLoggingLevel
 from syuppo.utils import _format_date
-from syuppo.utils import _format_timestamp
-from syuppo.utils import FormatTimestamp
+from syuppo.utils import format_duration
 
 
 try:
@@ -73,12 +70,16 @@ gettext.install(domain)
 gettext.bindtextdomain(domain, localedir)
 _ = gettext.gettext
 
-# WARNING This is for compatibilty between client and daemon
-# TODO add debug option for client 
-addLoggingLevel('DEBUG2', 9)
+# TODO add debug option for client
 
 ## TODO wait until daemon API is stabilized then update all this :p
 ## TODO better english (try it :p )
+
+def _ago(seconds):
+    """How long ago, in one unit: a rough idea is enough"""
+    # Never 'now': 'There is now ago' means nothing
+    return format_duration(max(seconds, 1), units=1, translate=True)
+
 
 def state(myobject, opt, machine):
     """Display last tree repositories updater state or status"""
@@ -163,7 +164,7 @@ def timestamp(myobject, formatting, machine):
             # at the end of the French output.
             # The full sentence is already translated further down in this
             # file, and in the catalogues.
-            msg = _('There is {0} ago').format(_format_timestamp(elapsed, opt))
+            msg = _('There is {0} ago').format(_ago(elapsed))
             additionnal_msg.append(u"\u200B")   # see the note above about ("")
             additionnal_msg.append(u"\u200B")
     # Now format 
@@ -191,7 +192,7 @@ def interval(myobject, interval, machine):
             msg = reply
             additionnal_msg = (_('seconds'))
         else:
-            msg = _format_timestamp(reply, interval)
+            msg = format_duration(reply, translate=True)
         if not machine:
             print('[*]', _('Current repositories synchronization interval:'))
             print('    - {0} {1}'.format(_(msg), _(additionnal_msg)))
@@ -203,7 +204,7 @@ def elapsed_remain(myobject, switch, opt, machine):
     """Display tree updater remain time formatted depending on opts"""
     # Default for --all argument
     if not opt:
-        opt = 'human:3'
+        opt = 'human'
     translate = {
         'elapsed'   :   _('Current repositories synchronization elapsed time:'),
         'remain'    :   _('Current repositories synchronization remain time:')
@@ -213,7 +214,11 @@ def elapsed_remain(myobject, switch, opt, machine):
         msg = reply
         additionnal_msg = _('seconds')
     else:
-        msg = _format_timestamp(reply, opt)
+        # What is behind in one unit, what is ahead in two
+        if switch == 'elapsed':
+            msg = _ago(reply)
+        else:
+            msg = format_duration(reply, translate=True)
         additionnal_msg = u"\u200B" # woraround gettext
     if not machine:
         print('[*] {0}'.format(_(translate[switch])))
@@ -291,7 +296,7 @@ def estimate(myobject, opt, machine):
     """Display the estimated build time of the available updates"""
     # Default for --all argument
     if not opt:
-        opt = 'human:2'
+        opt = 'human'
     reply = myobject.call_get_estimate_sync('seconds')
     # Pieces joined with a space. No u"\u200B" placeholder needed here:
     # gettext is never asked to translate an empty string.
@@ -306,7 +311,7 @@ def estimate(myobject, opt, machine):
             parts.append(str(seconds))
             parts.append(_('seconds'))
         else:
-            parts.append(_format_timestamp(seconds, opt))
+            parts.append(format_duration(seconds, translate=True))
         # Packages never built: their time is not in the figure, say so
         unknown = myobject.call_get_estimate_sync('unknown')
         if unknown not in ('None', '0'):
@@ -374,7 +379,7 @@ def progress(myobject, opt, machine):
     """Display how far the running emerge has got, and the time left"""
     # Default for --all argument
     if not opt:
-        opt = 'human:2'
+        opt = 'human'
     state = myobject.call_get_progress_sync('state')
     total = int(myobject.call_get_progress_sync('total')) \
         if state == 'running' else 0
@@ -403,7 +408,7 @@ def progress(myobject, opt, machine):
             else:
                 # Past its usual duration, the package in progress counts
                 # for 0: say 'less than a minute' rather than 'now'.
-                left = _format_timestamp(max(seconds, 1), opt)
+                left = format_duration(max(seconds, 1), translate=True)
             msg += ' — ' + _('{0} left').format(left)
             unknown = myobject.call_get_progress_sync('unknown')
             if unknown not in ('None', '0'):
@@ -419,7 +424,7 @@ def last(myobject, last, machine):
     """Display informations about last world update"""
     # Default for --all argument
     if not last:
-        last = 'elapsed:r:2'
+        last = 'elapsed'
         
     # Parse
     if 'state' in last:
@@ -448,13 +453,13 @@ def last(myobject, last, machine):
         reply = int(myobject.call_get_world_attribute_sync('stop'))
         current_timestamp = time.time()
         elapsed = round(current_timestamp - reply)
-        msg = _('There is {0} ago').format(_format_timestamp(elapsed, last))
+        msg = _('There is {0} ago').format(_ago(elapsed))
         additionnal_msg = _('Last world update finished:')
     elif 'duration' in last:
         start = int(myobject.call_get_world_attribute_sync('start'))
         stop = int(myobject.call_get_world_attribute_sync('stop'))
         duration = round(stop - start)
-        msg = _format_timestamp(duration, last)
+        msg = format_duration(duration, translate=True)
         additionnal_msg = _('Last world update lasted:')
     # TEST return 'In progress' if running
     if myobject.call_get_world_update_status_sync() == 'True':
@@ -472,7 +477,6 @@ def forced(myobject, machine):
     """Forcing pretend world over dbus"""
     # This just send the message it won't wait until recompute is done:
     # ~6min on my system with ~900 packages installed
-    formatter = FormatTimestamp()
     additionnal_msg = [ ]
     additionnal_msg.append('')
     additionnal_msg.append('')
@@ -485,8 +489,8 @@ def forced(myobject, machine):
         # and remain is third
         # Ok so we have to calculate
         elapsed = int(split_reply[1]) - int(split_reply[2])
-        additionnal_msg[0] = formatter(elapsed, granularity=5, rounded=False, translate=True)
-        additionnal_msg[1] = formatter(int(split_reply[2]), granularity=5, rounded=False, translate=True)
+        additionnal_msg[0] = _ago(elapsed)
+        additionnal_msg[1] = format_duration(int(split_reply[2]), translate=True)
         reply = 'too_early'
         if machine:
             tab = ''
