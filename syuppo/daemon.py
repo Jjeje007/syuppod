@@ -26,6 +26,7 @@ from syuppo.logger import LogLevelFilter
 from syuppo.logger import addLoggingLevel
 from syuppo.utils import CatchExitSignal
 from syuppo.utils import CheckProcRunning
+from syuppo.utils import format_duration
 
 try:
     from gi.repository import GLib
@@ -174,7 +175,14 @@ class RegularDaemon(threading.Thread):
         # THX!: https://stackoverflow.com/a/49801719/11869956
         delay = 1
         next_time = time.time() + delay
+        last_time = int(time.time())
         while not self.mysignal.exit:
+            # Seconds since the previous turn: 1, except when the computer
+            # has been sleeping (suspend, hibernation) or when the loop is
+            # late. This is the time to count, not 1 by turn.
+            current_time = int(time.time())
+            tick = current_time - last_time
+            last_time = current_time
             
             # Regular sync
             if (self.manager.sync['remain'] <= 0
@@ -184,13 +192,17 @@ class RegularDaemon(threading.Thread):
                     # sync not blocking using asyncio and thread 
                     self.scheduler.run_in_executor(None, 
                                             self.manager.dosync, )
-            # TEST now it should be 1s 
-            # WARNING it's not true every time
-            # if all calls in this loop take more than 1s WARNING
             with self.manager.sync['locks']['remain']:
-                self.manager.sync['remain'] -= 1
+                self.manager.sync['remain'] -= tick
+                # Just awake: leave the network the time to come back
+                if tick > 60:
+                    logger.info(f"{format_duration(tick).capitalize()} went"
+                                " by without running (suspend or hibernation"
+                                " ?), sync remain time is up to date.")
+                    if self.manager.sync['remain'] < 60:
+                        self.manager.sync['remain'] = 60
             with self.manager.sync['locks']['elapsed']:
-                self.manager.sync['elapsed'] += 1
+                self.manager.sync['elapsed'] += tick
                 
             # At the end of a successfull internal sync 
             # run specific actions 
@@ -240,7 +252,7 @@ class RegularDaemon(threading.Thread):
                     self.manager.pretend['remain'] = interval
                     with self.manager.pretend['locks']['status']:
                         self.manager.pretend['status'] = 'ready'
-                self.manager.pretend['remain'] -= 1
+                self.manager.pretend['remain'] -= tick
             
             # Run pretend_world() if authorized 
             # Leave other check (sync running ? pretend already 
